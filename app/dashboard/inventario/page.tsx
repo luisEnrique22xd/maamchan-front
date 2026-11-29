@@ -1,7 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import api from '@/lib/api';
-
+import {
+  CampaignReportRow,
+  downloadCampaignReportCSV,
+  downloadCampaignReportPDF,
+  getCampaignEndDate,
+} from '@/lib/inventoryReport';
 interface Category {
   id: number;
   name: string;
@@ -22,6 +27,8 @@ interface Product {
 }
 
 export default function InventarioPage() {
+  const todayStr = new Date().toISOString().slice(0, 10);
+const [campaignStartDate, setCampaignStartDate] = useState<string>(todayStr);
   const [activeTab, setActiveTab] = useState<'INTERNO' | 'CEDIS'>('INTERNO');
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -149,6 +156,43 @@ export default function InventarioPage() {
     return matchesSearch && matchesCategory;
   });
 
+  const roundMoney = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
+
+const buildCampaignRows = (): CampaignReportRow[] =>
+  filteredProducts.map((p) => {
+    const existencia = Number(p.stock) || 0;
+    const apartados = 0; // Ajustar aquí si viene un campo de apartados desde el backend
+    const disponibles = Math.max(0, existencia - apartados);
+    const valorCatalogo = roundMoney(Number(p.public_price) || 0);
+    const valorVendedora30 = roundMoney(valorCatalogo * 0.70);
+
+    return {
+      clave: p.code,
+      descripcion: p.name,
+      existencia,
+      apartados,
+      disponibles,
+      valor_catalogo: valorCatalogo,
+      valor_vendedora_30: valorVendedora30,
+    };
+  });
+
+const handleDownloadCSV = () => {
+  downloadCampaignReportCSV({
+    rows: buildCampaignRows(),
+    inventoryType: activeTab,
+    startDate: campaignStartDate,
+  });
+};
+
+const handleDownloadPDF = () => {
+  downloadCampaignReportPDF({
+    rows: buildCampaignRows(),
+    inventoryType: activeTab,
+    startDate: campaignStartDate,
+  });
+};
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Encabezado y Pestañas de Inventarios */}
@@ -188,6 +232,24 @@ export default function InventarioPage() {
           </div>
 
           <button
+  type="button"
+  onClick={handleDownloadCSV}
+  disabled={loading || filteredProducts.length === 0}
+  className="inline-flex items-center justify-center bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 border border-slate-200 font-bold px-4 py-3 rounded-2xl text-xs shadow-sm transition"
+>
+  📊 CSV / Excel
+</button>
+
+<button
+  type="button"
+  onClick={handleDownloadPDF}
+  disabled={loading || filteredProducts.length === 0}
+  className="inline-flex items-center justify-center bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 border border-slate-200 font-bold px-4 py-3 rounded-2xl text-xs shadow-sm transition"
+>
+  📄 PDF
+</button>
+
+          <button
             type="button"
             onClick={() => handleOpenModal()}
             className="inline-flex items-center justify-center bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white font-bold px-5 py-3 rounded-2xl text-xs shadow-lg shadow-fuchsia-900/20 hover:scale-105 active:scale-95 transition"
@@ -197,6 +259,7 @@ export default function InventarioPage() {
         </div>
       </div>
 
+      {/* Barra de Filtros */}
       {/* Barra de Filtros */}
       <div className="bg-white p-4 rounded-3xl border border-pink-100 shadow-xl shadow-pink-500/5 flex flex-col md:flex-row gap-4 justify-between items-center">
         <div className="relative w-full md:w-80">
@@ -210,7 +273,7 @@ export default function InventarioPage() {
           <span className="absolute left-3.5 top-3 text-slate-400 text-xs">🔍</span>
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
@@ -223,6 +286,20 @@ export default function InventarioPage() {
               </option>
             ))}
           </select>
+
+          {/* Selector de inicio de campaña (21 días) */}
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+            <span className="font-bold text-slate-500 whitespace-nowrap">Campaña 21d:</span>
+            <input
+              type="date"
+              value={campaignStartDate}
+              onChange={(e) => setCampaignStartDate(e.target.value)}
+              className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
+            />
+            <span className="text-[11px] text-fuchsia-600 font-mono font-bold whitespace-nowrap">
+              → {getCampaignEndDate(campaignStartDate)}
+            </span>
+          </div>
         </div>
       </div>
 
