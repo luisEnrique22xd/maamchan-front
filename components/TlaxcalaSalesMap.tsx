@@ -32,6 +32,73 @@ export interface TlaxcalaSalesMapProps {
   geoJsonData?: GeoJsonCollection | null;
 }
 
+const CP_RANGES_TO_MUNICIPALITY: Array<{
+  from: number;
+  to: number;
+  municipality: string;
+}> = [
+  { from: 90000, to: 90118, municipality: 'Tlaxcala' },
+  { from: 90120, to: 90134, municipality: 'Ixtacuixtla de Mariano Matamoros' },
+  { from: 90135, to: 90139, municipality: 'Santa Ana Nopalucan' },
+  { from: 90140, to: 90155, municipality: 'Panotla' },
+  { from: 90160, to: 90168, municipality: 'Totolac' },
+  { from: 90180, to: 90182, municipality: 'Tepeyanco' },
+  { from: 90193, to: 90194, municipality: 'Santa Isabel Xiloxoxtla' },
+  { from: 90195, to: 90195, municipality: 'San Juan Huactzinco' },
+  { from: 90200, to: 90226, municipality: 'Calpulalpan' },
+  { from: 90230, to: 90234, municipality: 'Sanctórum de Lázaro Cárdenas' },
+  { from: 90235, to: 90235, municipality: 'Benito Juárez' },
+  { from: 90240, to: 90247, municipality: 'Hueyotlipan' },
+  { from: 90250, to: 90278, municipality: 'Tlaxco' },
+  { from: 90280, to: 90288, municipality: 'Nanacamilpa de Mariano Arista' },
+  { from: 90290, to: 90298, municipality: 'Españita' },
+  { from: 90300, to: 90407, municipality: 'Apizaco' },
+  { from: 90410, to: 90418, municipality: 'Atlangatepec' },
+  { from: 90420, to: 90427, municipality: 'Muñoz de Domingo Arenas' },
+  { from: 90430, to: 90438, municipality: 'Tetla de la Solidaridad' },
+  { from: 90440, to: 90444, municipality: 'Xaltocan' },
+  { from: 90445, to: 90448, municipality: 'San Lucas Tecopilco' },
+  { from: 90450, to: 90459, municipality: 'Yauhquemehcan' },
+  { from: 90460, to: 90465, municipality: 'Xaloztoc' },
+  { from: 90480, to: 90484, municipality: 'Tocatlán' },
+  { from: 90490, to: 90494, municipality: 'Tzompantepec' },
+  { from: 90495, to: 90498, municipality: 'San José Teacalco' },
+  { from: 90500, to: 90534, municipality: 'Huamantla' },
+  { from: 90540, to: 90544, municipality: 'Terrenate' },
+  { from: 90545, to: 90546, municipality: 'Lázaro Cárdenas' },
+  { from: 90547, to: 90548, municipality: 'Emiliano Zapata' },
+  { from: 90550, to: 90558, municipality: 'Atltzayanca' },
+  { from: 90560, to: 90568, municipality: 'Cuapiaxtla' },
+  { from: 90570, to: 90577, municipality: 'El Carmen Tequexquitla' },
+  { from: 90580, to: 90585, municipality: 'Ixtenco' },
+  { from: 90590, to: 90596, municipality: 'Ziltlaltépec de Trinidad Sánchez Santos' },
+  { from: 90600, to: 90610, municipality: 'Apetatitlán de Antonio Carvajal' },
+  { from: 90620, to: 90635, municipality: 'Amaxac de Guerrero' },
+  { from: 90640, to: 90653, municipality: 'Santa Cruz Tlaxcala' },
+  { from: 90660, to: 90660, municipality: 'Cuaxomulco' },
+  { from: 90670, to: 90693, municipality: 'Contla de Juan Cuamatzi' },
+  { from: 90700, to: 90700, municipality: 'Tepetitla de Lardizábal' },
+  { from: 90710, to: 90722, municipality: 'Natívitas' },
+  { from: 90725, to: 90725, municipality: 'Santa Apolonia Teacalco' },
+  { from: 90730, to: 90734, municipality: 'Tetlatlahuca' },
+  { from: 90736, to: 90737, municipality: 'San Damián Texóloc' },
+  { from: 90738, to: 90738, municipality: 'San Jerónimo Zacualpan' },
+  { from: 90740, to: 90754, municipality: 'Zacatelco' },
+  { from: 90760, to: 90760, municipality: 'San Lorenzo Axocomanitla' },
+  { from: 90770, to: 90775, municipality: 'Santa Catarina Ayometla' },
+  { from: 90780, to: 90780, municipality: 'Xicohtzinco' },
+  { from: 90790, to: 90796, municipality: 'Papalotla de Xicohténcatl' },
+  { from: 90800, to: 90821, municipality: 'Chiautempan' },
+  { from: 90830, to: 90835, municipality: 'La Magdalena Tlaltelulco' },
+  { from: 90843, to: 90845, municipality: 'San Francisco Tetlanohcan' },
+  { from: 90850, to: 90855, municipality: 'Teolocholco' },
+  { from: 90860, to: 90864, municipality: 'Acuamanala de Miguel Hidalgo' },
+  { from: 90867, to: 90867, municipality: 'Santa Cruz Quilehtla' },
+  { from: 90870, to: 90876, municipality: 'Mazatecochco de José María Morelos' },
+  { from: 90880, to: 90886, municipality: 'Tenancingo' },
+  { from: 90890, to: 90999, municipality: 'San Pablo del Monte' },
+];
+
 function normalizeText(value: string): string {
   return value
     .normalize('NFD')
@@ -40,16 +107,24 @@ function normalizeText(value: string): string {
     .toLowerCase();
 }
 
-function getFeatureName(feat: GeoJsonFeature, index: number): string {
+function resolveMunicipality(feat: GeoJsonFeature): string | null {
   const p = feat.properties || {};
-  return (
-    p.NOMGEO ||
-    p.NOM_MUN ||
-    p.name ||
-    p.NOMBRE ||
-    p.municipio ||
-    `Municipio ${index + 1}`
-  );
+  const directName =
+    p.NOMGEO || p.NOM_MUN || p.municipio || p.MUNICIPIO || p.name || p.NOMBRE;
+  if (typeof directName === 'string' && directName.trim()) {
+    return directName.trim();
+  }
+
+  const cpNum = Number(p.d_codigo);
+  if (!Number.isNaN(cpNum) && cpNum > 0) {
+    const found = CP_RANGES_TO_MUNICIPALITY.find(
+      (r) => cpNum >= r.from && cpNum <= r.to
+    );
+    if (found) return found.municipality;
+    return `CP ${cpNum}`;
+  }
+
+  return null;
 }
 
 function collectCoords(geometry: GeoJsonFeature['geometry'], out: number[][]) {
@@ -82,7 +157,6 @@ export default function TlaxcalaSalesMap({
 
   const features = geoJsonData?.features || [];
 
-  // Calcula límites exactos del GeoJSON para centrar y escalar sin deformar
   const bounds = useMemo(() => {
     const coords: number[][] = [];
     for (const f of features) {
@@ -104,7 +178,8 @@ export default function TlaxcalaSalesMap({
     return { minLng, maxLng, minLat, maxLat };
   }, [features]);
 
-  const projectedPaths = useMemo(() => {
+  // Agrupa todos los polígonos de CPs dentro de su municipio correspondiente
+  const municipalityPaths = useMemo(() => {
     const width = 700;
     const height = 460;
     const padX = 48;
@@ -113,7 +188,6 @@ export default function TlaxcalaSalesMap({
     const spanLng = Math.max(bounds.maxLng - bounds.minLng, 0.0001);
     const spanLat = Math.max(bounds.maxLat - bounds.minLat, 0.0001);
 
-    // Ajuste de proporción geográfica aproximada a la latitud de Tlaxcala (~19.35° N)
     const cosLat = Math.cos((19.35 * Math.PI) / 180);
     const geoW = spanLng * cosLat;
     const geoH = spanLat;
@@ -138,7 +212,12 @@ export default function TlaxcalaSalesMap({
         })
         .join(' ') + ' Z';
 
-    return features.map((feat, idx) => {
+    const grouped = new Map<string, { name: string; paths: string[] }>();
+
+    features.forEach((feat, idx) => {
+      const munName = resolveMunicipality(feat) || `Zona ${idx + 1}`;
+      const normKey = normalizeText(munName);
+
       let d = '';
       if (feat.geometry?.type === 'Polygon') {
         d = (feat.geometry.coordinates || []).map(ringToD).join(' ');
@@ -147,11 +226,21 @@ export default function TlaxcalaSalesMap({
           .map((poly: number[][][]) => poly.map(ringToD).join(' '))
           .join(' ');
       }
-      return {
-        name: getFeatureName(feat, idx),
-        d,
-      };
+      if (!d) return;
+
+      const current = grouped.get(normKey);
+      if (current) {
+        current.paths.push(d);
+      } else {
+        grouped.set(normKey, { name: munName, paths: [d] });
+      }
     });
+
+    return Array.from(grouped.entries()).map(([key, item]) => ({
+      key,
+      name: item.name,
+      d: item.paths.join(' '),
+    }));
   }, [features, bounds]);
 
   const salesMap = useMemo(() => {
@@ -178,15 +267,13 @@ export default function TlaxcalaSalesMap({
 
   return (
     <div className="relative w-full h-[410px] rounded-2xl overflow-hidden border border-pink-100 bg-gradient-to-b from-[#e2e8f0] via-[#cbd5e1] to-[#94a3b8] select-none">
-      {/* Título superior */}
       <div className="absolute top-3 left-3 z-10 flex items-center gap-2 bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/70 shadow-sm">
         <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-r from-fuchsia-600 to-pink-500" />
         <span className="text-[11px] font-extrabold tracking-wide text-slate-800 uppercase">
-          Tlaxcala • 60 Municipios
+          Tlaxcala • Municipios ({municipalityPaths.length})
         </span>
       </div>
 
-      {/* Leyenda de intensidad */}
       <div className="absolute top-3 right-3 z-10 hidden sm:flex items-center gap-1.5 bg-white/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/60 text-[10px] font-bold text-slate-600">
         <span>Menor</span>
         <span className="w-3 h-3 rounded bg-[#f8fafc] border border-slate-300" />
@@ -196,9 +283,8 @@ export default function TlaxcalaSalesMap({
         <span>Mayor venta</span>
       </div>
 
-      {/* Tarjeta flotante de detalle */}
       {activeItem && (
-        <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-fuchsia-200 shadow-xl text-xs min-w-[220px]">
+        <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-fuchsia-200 shadow-xl text-xs min-w-[230px]">
           <p className="font-black text-slate-900">{activeItem.zone}</p>
           <p className="text-[11px] text-slate-600 mt-0.5">
             Ventas:{' '}
@@ -223,7 +309,7 @@ export default function TlaxcalaSalesMap({
         viewBox="0 0 700 460"
         className="w-full h-full"
         role="img"
-        aria-label="Mapa de Tlaxcala con relieve y municipios"
+        aria-label="Mapa de Tlaxcala agrupado por municipios"
       >
         <defs>
           <filter id="tlaxcalaExtrusion" x="-20%" y="-20%" width="140%" height="140%">
@@ -237,14 +323,14 @@ export default function TlaxcalaSalesMap({
           </filter>
         </defs>
 
-        {projectedPaths.length > 0 ? (
+        {municipalityPaths.length > 0 ? (
           <g>
-            {/* Capa inferior desplazada (efecto relieve/extrusión 3D) */}
+            {/* Capa inferior para efecto de relieve y sombra */}
             <g transform="translate(0, 10)" filter="url(#tlaxcalaExtrusion)">
-              {projectedPaths.map((item, i) => (
+              {municipalityPaths.map((mun) => (
                 <path
-                  key={`extrude-${i}`}
-                  d={item.d}
+                  key={`extrude-${mun.key}`}
+                  d={mun.d}
                   fill="#475569"
                   stroke="#475569"
                   strokeWidth="1.2"
@@ -253,16 +339,16 @@ export default function TlaxcalaSalesMap({
               ))}
             </g>
 
-            {/* Capa superior con división de municipios */}
+            {/* Capa superior agrupada por municipio */}
             <g>
-              {projectedPaths.map((item, i) => {
-                const match = salesMap.get(normalizeText(item.name));
+              {municipalityPaths.map((mun) => {
+                const match = salesMap.get(mun.key);
                 const revenue = match?.total_revenue || 0;
                 const ratio = revenue > 0 ? Math.min(1, revenue / maxRevenue) : 0;
                 const isSelected =
-                  activeName && normalizeText(activeName) === normalizeText(item.name);
+                  activeName && normalizeText(activeName) === mun.key;
 
-                let fill = '#f8fafc'; // Blanco relieve cuando aún no hay ventas en ese municipio
+                let fill = '#f8fafc';
                 if (revenue > 0) {
                   if (ratio >= 0.66) fill = '#c026d3';
                   else if (ratio >= 0.33) fill = '#e879f9';
@@ -274,21 +360,20 @@ export default function TlaxcalaSalesMap({
 
                 return (
                   <path
-                    key={`mun-${i}`}
-                    d={item.d}
+                    key={`mun-${mun.key}`}
+                    d={mun.d}
                     fill={fill}
-                    stroke={isSelected ? '#ffffff' : '#94a3b8'}
-                    strokeWidth={isSelected ? '1.8' : '0.85'}
+                    stroke={isSelected ? '#ffffff' : '#64748b'}
+                    strokeWidth={isSelected ? '1.8' : '0.9'}
                     strokeLinejoin="round"
                     className="cursor-pointer transition-colors duration-150"
-                    onMouseEnter={() => setHoveredZone(item.name)}
+                    onMouseEnter={() => setHoveredZone(mun.name)}
                     onMouseLeave={() => setHoveredZone(null)}
                     onClick={() =>
                       onSelectZone?.(
-                        selectedZone &&
-                          normalizeText(selectedZone) === normalizeText(item.name)
+                        selectedZone && normalizeText(selectedZone) === mun.key
                           ? null
-                          : item.name
+                          : mun.name
                       )
                     }
                   />
@@ -305,7 +390,7 @@ export default function TlaxcalaSalesMap({
             fontSize="13"
             fontWeight="700"
           >
-            Cargando geometría de municipios de Tlaxcala...
+            Cargando municipios de Tlaxcala...
           </text>
         )}
       </svg>
