@@ -7,6 +7,7 @@ import {
   downloadCampaignReportPDF,
   getCampaignEndDate,
 } from '@/lib/inventoryReport';
+
 interface Category {
   id: number;
   name: string;
@@ -26,9 +27,14 @@ interface Product {
   inventory_type: 'INTERNO' | 'CEDIS';
 }
 
+const ORDER_THRESHOLD = 6000;
+
+const roundMoney = (val: number) =>
+  Math.round((val + Number.EPSILON) * 100) / 100;
+
 export default function InventarioPage() {
   const todayStr = new Date().toISOString().slice(0, 10);
-const [campaignStartDate, setCampaignStartDate] = useState<string>(todayStr);
+  const [campaignStartDate, setCampaignStartDate] = useState<string>(todayStr);
   const [activeTab, setActiveTab] = useState<'INTERNO' | 'CEDIS'>('INTERNO');
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -109,11 +115,11 @@ const [campaignStartDate, setCampaignStartDate] = useState<string>(todayStr);
       const payload = {
         code: formData.code,
         name: formData.name,
-        category: parseInt(formData.category),
-        public_price: parseFloat(formData.public_price),
-        seller_price: parseFloat(formData.seller_price),
-        stock: parseInt(formData.stock),
-        min_stock: parseInt(formData.min_stock),
+        category: parseInt(formData.category, 10),
+        public_price: roundMoney(parseFloat(formData.public_price) || 0),
+        seller_price: roundMoney(parseFloat(formData.seller_price) || 0),
+        stock: parseInt(formData.stock, 10),
+        min_stock: parseInt(formData.min_stock, 10),
         inventory_type: formData.inventory_type,
       };
 
@@ -129,10 +135,10 @@ const [campaignStartDate, setCampaignStartDate] = useState<string>(todayStr);
       fetchInventory();
     } catch (error: any) {
       console.error('Error al guardar el producto:', error.response?.data || error);
-      
+
       const errorData = error.response?.data;
       let errorMsg = 'Ocurrió un error al guardar el producto. Revisa los campos.';
-      
+
       if (errorData) {
         if (typeof errorData === 'object') {
           const firstKey = Object.keys(errorData)[0];
@@ -156,66 +162,65 @@ const [campaignStartDate, setCampaignStartDate] = useState<string>(todayStr);
     return matchesSearch && matchesCategory;
   });
 
-  const roundMoney = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
+  const buildCampaignRows = (): CampaignReportRow[] =>
+    filteredProducts.map((p) => {
+      const existencia = Number(p.stock) || 0;
+      const apartados = 0; // Ajustar aquí si viene un campo de apartados desde el backend
+      const disponibles = Math.max(0, existencia - apartados);
+      const valorCatalogo = roundMoney(Number(p.public_price) || 0);
+      const valorVendedora30 = roundMoney(valorCatalogo * 0.70);
 
-const buildCampaignRows = (): CampaignReportRow[] =>
-  filteredProducts.map((p) => {
-    const existencia = Number(p.stock) || 0;
-    const apartados = 0; // Ajustar aquí si viene un campo de apartados desde el backend
-    const disponibles = Math.max(0, existencia - apartados);
-    const valorCatalogo = roundMoney(Number(p.public_price) || 0);
-    const valorVendedora30 = roundMoney(valorCatalogo * 0.70);
+      return {
+        clave: p.code,
+        descripcion: p.name,
+        existencia,
+        apartados,
+        disponibles,
+        valor_catalogo: valorCatalogo,
+        valor_vendedora_30: valorVendedora30,
+      };
+    });
 
-    return {
-      clave: p.code,
-      descripcion: p.name,
-      existencia,
-      apartados,
-      disponibles,
-      valor_catalogo: valorCatalogo,
-      valor_vendedora_30: valorVendedora30,
-    };
-  });
+  const handleDownloadCSV = () => {
+    downloadCampaignReportCSV({
+      rows: buildCampaignRows(),
+      inventoryType: activeTab,
+      startDate: campaignStartDate,
+    });
+  };
 
-const handleDownloadCSV = () => {
-  downloadCampaignReportCSV({
-    rows: buildCampaignRows(),
-    inventoryType: activeTab,
-    startDate: campaignStartDate,
-  });
-};
+  const handleDownloadPDF = () => {
+    downloadCampaignReportPDF({
+      rows: buildCampaignRows(),
+      inventoryType: activeTab,
+      startDate: campaignStartDate,
+    });
+  };
 
-const handleDownloadPDF = () => {
-  downloadCampaignReportPDF({
-    rows: buildCampaignRows(),
-    inventoryType: activeTab,
-    startDate: campaignStartDate,
-  });
-};
-const ORDER_THRESHOLD = 6000;
+  // Base de cálculo de pedidos según inventario ($6,000 = 1 pedido)
+  const inventoryValue = roundMoney(
+    filteredProducts.reduce((acc, p) => {
+      const qty = Math.max(0, Number(p.stock) || 0);
+      const unitPrice = Number(p.seller_price) || 0;
+      return acc + roundMoney(qty * unitPrice);
+    }, 0)
+  );
 
-const roundMoney = (val: number) =>
-  Math.round((val + Number.EPSILON) * 100) / 100;
+  const fullOrdersCount = Math.floor(inventoryValue / ORDER_THRESHOLD);
+  const remainderTowardNextOrder = roundMoney(inventoryValue % ORDER_THRESHOLD);
+  const missingForNextOrder =
+    remainderTowardNextOrder > 0
+      ? roundMoney(ORDER_THRESHOLD - remainderTowardNextOrder)
+      : 0;
+  const progressPercent = Math.min(
+    100,
+    Math.round((remainderTowardNextOrder / ORDER_THRESHOLD) * 100)
+  );
 
-// Elige qué base usar: 'SELLER' (precio vendedora) o 'PUBLIC' (precio público)
-const inventoryValue = roundMoney(
-  filteredProducts.reduce((acc, p) => {
-    const qty = Math.max(0, Number(p.stock) || 0);
-    const unitPrice = Number(p.seller_price) || 0; // o Number(p.public_price)
-    return acc + roundMoney(qty * unitPrice);
-  }, 0)
-);
-
-const fullOrdersCount = Math.floor(inventoryValue / ORDER_THRESHOLD);
-const remainderTowardNextOrder = roundMoney(inventoryValue % ORDER_THRESHOLD);
-const missingForNextOrder =
-  remainderTowardNextOrder > 0
-    ? roundMoney(ORDER_THRESHOLD - remainderTowardNextOrder)
-    : 0;
-const progressPercent = Math.min(
-  100,
-  Math.round((remainderTowardNextOrder / ORDER_THRESHOLD) * 100)
-); 
+  const totalUnitsInView = filteredProducts.reduce(
+    (acc, p) => acc + Math.max(0, Number(p.stock) || 0),
+    0
+  );
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -228,7 +233,7 @@ const progressPercent = Math.min(
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {/* Pestañas de Navegación de Inventario */}
           <div className="flex bg-slate-100 p-1.5 rounded-2xl border border-slate-200">
             <button
@@ -256,22 +261,22 @@ const progressPercent = Math.min(
           </div>
 
           <button
-  type="button"
-  onClick={handleDownloadCSV}
-  disabled={loading || filteredProducts.length === 0}
-  className="inline-flex items-center justify-center bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 border border-slate-200 font-bold px-4 py-3 rounded-2xl text-xs shadow-sm transition"
->
-  📊 CSV / Excel
-</button>
+            type="button"
+            onClick={handleDownloadCSV}
+            disabled={loading || filteredProducts.length === 0}
+            className="inline-flex items-center justify-center bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 border border-slate-200 font-bold px-4 py-3 rounded-2xl text-xs shadow-sm transition"
+          >
+            📊 CSV / Excel
+          </button>
 
-<button
-  type="button"
-  onClick={handleDownloadPDF}
-  disabled={loading || filteredProducts.length === 0}
-  className="inline-flex items-center justify-center bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 border border-slate-200 font-bold px-4 py-3 rounded-2xl text-xs shadow-sm transition"
->
-  📄 PDF
-</button>
+          <button
+            type="button"
+            onClick={handleDownloadPDF}
+            disabled={loading || filteredProducts.length === 0}
+            className="inline-flex items-center justify-center bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 border border-slate-200 font-bold px-4 py-3 rounded-2xl text-xs shadow-sm transition"
+          >
+            📄 PDF
+          </button>
 
           <button
             type="button"
@@ -284,7 +289,6 @@ const progressPercent = Math.min(
       </div>
 
       {/* Barra de Filtros */}
-      {/* Barra de Filtros */}
       <div className="bg-white p-4 rounded-3xl border border-pink-100 shadow-xl shadow-pink-500/5 flex flex-col md:flex-row gap-4 justify-between items-center">
         <div className="relative w-full md:w-80">
           <input
@@ -296,7 +300,38 @@ const progressPercent = Math.min(
           />
           <span className="absolute left-3.5 top-3 text-slate-400 text-xs">🔍</span>
         </div>
-        {/* Card: Cantidad de Pedidos según Inventario ($6,000 = 1 pedido) */}
+
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-fuchsia-500"
+          >
+            <option value="ALL">Todas las Categorías</option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id.toString()}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Selector de inicio de campaña (21 días) */}
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+            <span className="font-bold text-slate-500 whitespace-nowrap">Campaña 21d:</span>
+            <input
+              type="date"
+              value={campaignStartDate}
+              onChange={(e) => setCampaignStartDate(e.target.value)}
+              className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
+            />
+            <span className="text-[11px] text-fuchsia-600 font-mono font-bold whitespace-nowrap">
+              → {getCampaignEndDate(campaignStartDate)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Cards de Resumen: Pedidos según Inventario ($6,000 = 1 pedido) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-3xl border border-pink-100 shadow-xl shadow-pink-500/5 flex flex-col justify-between gap-3">
           <div className="flex items-start justify-between gap-2">
@@ -347,40 +382,11 @@ const progressPercent = Math.min(
             Unidades en Vista ({activeTab})
           </p>
           <p className="text-2xl font-black text-slate-900 mt-1">
-            {filteredProducts.reduce((acc, p) => acc + Math.max(0, Number(p.stock) || 0), 0)} uds.
+            {totalUnitsInView} uds.
           </p>
           <p className="text-[11px] text-slate-500">
             En {filteredProducts.length} {filteredProducts.length === 1 ? 'producto' : 'productos'}
           </p>
-        </div>
-      </div> 
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-fuchsia-500"
-          >
-            <option value="ALL">Todas las Categorías</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id.toString()}>
-                {cat.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Selector de inicio de campaña (21 días) */}
-          <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
-            <span className="font-bold text-slate-500 whitespace-nowrap">Campaña 21d:</span>
-            <input
-              type="date"
-              value={campaignStartDate}
-              onChange={(e) => setCampaignStartDate(e.target.value)}
-              className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
-            />
-            <span className="text-[11px] text-fuchsia-600 font-mono font-bold whitespace-nowrap">
-              → {getCampaignEndDate(campaignStartDate)}
-            </span>
-          </div>
         </div>
       </div>
 
