@@ -1,7 +1,9 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import api from '@/lib/api';
+import type { ZoneSalesItem } from '@/components/TlaxcalaSalesMap';
 
 interface Sale {
   id: number;
@@ -43,6 +45,106 @@ interface CampaignData {
   new_clients_pct: number;
   reactivations_pct: number;
   resort_pct: number;
+}
+
+const TlaxcalaSalesMap = dynamic(() => import('@/components/TlaxcalaSalesMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[380px] rounded-2xl bg-slate-100 flex items-center justify-center text-xs text-slate-400">
+      Cargando mapa de Tlaxcala...
+    </div>
+  ),
+});
+
+function DashboardZonesSection() {
+  const [zones, setZones] = useState<ZoneSalesItem[]>([]);
+  const [loadingZones, setLoadingZones] = useState(true);
+
+  useEffect(() => {
+    const loadZoneReport = async () => {
+      try {
+        const res = await api.get('/sales/sales/zone-report/');
+        setZones(Array.isArray(res.data?.zones) ? res.data.zones : []);
+      } catch (err) {
+        console.error('Error al cargar mapa de zonas:', err);
+      } finally {
+        setLoadingZones(false);
+      }
+    };
+    loadZoneReport();
+  }, []);
+
+  const topRevenue = Math.max(...zones.map((z) => z.total_revenue), 1);
+
+  return (
+    <section className="bg-white p-6 rounded-3xl border border-pink-100 shadow-xl shadow-pink-500/5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-black text-slate-900">
+            Ventas por Zona — Estado de Tlaxcala
+          </h2>
+          <p className="text-xs text-slate-500">
+            Círculos más grandes indican mayor monto vendido en la zona.
+          </p>
+        </div>
+        <span className="text-[11px] font-bold px-3 py-1 rounded-xl bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-100 w-fit">
+          {zones.length} {zones.length === 1 ? 'zona activa' : 'zonas activas'}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+        <div className="lg:col-span-2">
+          {loadingZones ? (
+            <div className="h-[380px] rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center text-xs text-slate-400">
+              Consultando ventas por zona...
+            </div>
+          ) : (
+            <TlaxcalaSalesMap zones={zones} />
+          )}
+        </div>
+
+        <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 space-y-3">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            Zonas con más ventas
+          </h3>
+
+          {zones.length === 0 ? (
+            <p className="text-xs text-slate-400 py-6 text-center">
+              Aún no hay ventas registradas por zona.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {zones.map((z, idx) => {
+                const pct = Math.min(100, Math.round((z.total_revenue / topRevenue) * 100));
+                return (
+                  <div key={`${z.zone}-${idx}`} className="space-y-1">
+                    <div className="flex justify-between text-xs font-bold text-slate-800">
+                      <span>
+                        #{idx + 1} {z.zone}
+                      </span>
+                      <span className="text-fuchsia-600">
+                        ${z.total_revenue.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-500">
+                      <span>{z.total_sales} {z.total_sales === 1 ? 'venta' : 'ventas'}</span>
+                      <span>{pct}% del máximo</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-fuchsia-600 to-pink-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export default function DashboardPage() {
@@ -420,6 +522,7 @@ export default function DashboardPage() {
                 </div>
               ))
             )}
+            <DashboardZonesSection />
           </div>
         </div>
       </div>
