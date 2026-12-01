@@ -12,7 +12,7 @@ export interface ZoneSalesItem {
   total_revenue: number;
 }
 
-interface TlaxcalaSalesMapProps {
+export interface TlaxcalaSalesMapProps {
   zones: ZoneSalesItem[];
 }
 
@@ -30,7 +30,7 @@ export default function TlaxcalaSalesMap({ zones }: TlaxcalaSalesMapProps) {
     });
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors',
+      attribution: '© OpenStreetMap contributors',
     }).addTo(map);
 
     const layerGroup = L.layerGroup().addTo(map);
@@ -50,7 +50,6 @@ export default function TlaxcalaSalesMap({ zones }: TlaxcalaSalesMapProps) {
     if (!map || !layerGroup) return;
 
     layerGroup.clearLayers();
-
     if (!zones.length) return;
 
     const maxRevenue = Math.max(...zones.map((z) => z.total_revenue), 1);

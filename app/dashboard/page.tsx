@@ -3,7 +3,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import api from '@/lib/api';
-import type { ZoneSalesItem } from '@/components/TlaxcalaSalesMap';
+import type { ZoneSalesItem,TlaxcalaSalesMapProps } from '@/components/TlaxcalaSalesMap';
 
 interface Sale {
   id: number;
@@ -47,16 +47,19 @@ interface CampaignData {
   resort_pct: number;
 }
 
-const TlaxcalaSalesMap = dynamic(() => import('@/components/TlaxcalaSalesMap'), {
-  ssr: false,
-  loading: () => (
-    <div className="h-[380px] rounded-2xl bg-slate-100 flex items-center justify-center text-xs text-slate-400">
-      Cargando mapa de Tlaxcala...
-    </div>
-  ),
-});
+const TlaxcalaSalesMap = dynamic<TlaxcalaSalesMapProps>(
+  () => import('@/components/TlaxcalaSalesMap'),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[380px] rounded-2xl bg-slate-100 flex items-center justify-center text-xs text-slate-400">
+        Cargando mapa de Tlaxcala...
+      </div>
+    ),
+  }
+);
 
-function DashboardZonesSection() {
+function DashboardZonesSection({ showValues = true }: { showValues?: boolean }) {
   const [zones, setZones] = useState<ZoneSalesItem[]>([]);
   const [loadingZones, setLoadingZones] = useState(true);
 
@@ -122,12 +125,18 @@ function DashboardZonesSection() {
                       <span>
                         #{idx + 1} {z.zone}
                       </span>
-                      <span className="text-fuchsia-600">
+                      <span
+                        className={`text-fuchsia-600 transition-all duration-300 ${
+                          !showValues ? 'filter blur-sm select-none text-slate-300' : ''
+                        }`}
+                      >
                         ${z.total_revenue.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                       </span>
                     </div>
                     <div className="flex justify-between text-[11px] text-slate-500">
-                      <span>{z.total_sales} {z.total_sales === 1 ? 'venta' : 'ventas'}</span>
+                      <span>
+                        {z.total_sales} {z.total_sales === 1 ? 'venta' : 'ventas'}
+                      </span>
                       <span>{pct}% del máximo</span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
@@ -522,10 +531,12 @@ export default function DashboardPage() {
                 </div>
               ))
             )}
-            <DashboardZonesSection />
           </div>
         </div>
       </div>
+
+      {/* Mapa de Tlaxcala abajo del todo, a todo el ancho */}
+      <DashboardZonesSection showValues={showValues} />
     </div>
   );
 }
