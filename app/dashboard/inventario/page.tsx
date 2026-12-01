@@ -192,6 +192,30 @@ const handleDownloadPDF = () => {
     startDate: campaignStartDate,
   });
 };
+const ORDER_THRESHOLD = 6000;
+
+const roundMoney = (val: number) =>
+  Math.round((val + Number.EPSILON) * 100) / 100;
+
+// Elige qué base usar: 'SELLER' (precio vendedora) o 'PUBLIC' (precio público)
+const inventoryValue = roundMoney(
+  filteredProducts.reduce((acc, p) => {
+    const qty = Math.max(0, Number(p.stock) || 0);
+    const unitPrice = Number(p.seller_price) || 0; // o Number(p.public_price)
+    return acc + roundMoney(qty * unitPrice);
+  }, 0)
+);
+
+const fullOrdersCount = Math.floor(inventoryValue / ORDER_THRESHOLD);
+const remainderTowardNextOrder = roundMoney(inventoryValue % ORDER_THRESHOLD);
+const missingForNextOrder =
+  remainderTowardNextOrder > 0
+    ? roundMoney(ORDER_THRESHOLD - remainderTowardNextOrder)
+    : 0;
+const progressPercent = Math.min(
+  100,
+  Math.round((remainderTowardNextOrder / ORDER_THRESHOLD) * 100)
+); 
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -272,7 +296,64 @@ const handleDownloadPDF = () => {
           />
           <span className="absolute left-3.5 top-3 text-slate-400 text-xs">🔍</span>
         </div>
+        {/* Card: Cantidad de Pedidos según Inventario ($6,000 = 1 pedido) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-3xl border border-pink-100 shadow-xl shadow-pink-500/5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                Pedidos según Inventario ({activeTab})
+              </p>
+              <p className="text-3xl font-black text-slate-900 mt-1">
+                {fullOrdersCount}{' '}
+                <span className="text-sm font-bold text-fuchsia-600">
+                  {fullOrdersCount === 1 ? 'pedido' : 'pedidos'}
+                </span>
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-xl bg-fuchsia-50 text-fuchsia-700 text-[11px] font-extrabold border border-fuchsia-100">
+              $6,000 / pedido
+            </span>
+          </div>
 
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-[11px] font-medium text-slate-500">
+              <span>Avance siguiente pedido: ${remainderTowardNextOrder.toFixed(2)}</span>
+              <span>Faltan: ${missingForNextOrder.toFixed(2)}</span>
+            </div>
+            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-fuchsia-600 to-pink-500 transition-all duration-300"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white p-5 rounded-3xl border border-pink-100 shadow-xl shadow-pink-500/5 flex flex-col justify-between">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+            Valor de Inventario (P. Vendedora)
+          </p>
+          <p className="text-2xl font-black text-slate-900 mt-1">
+            ${inventoryValue.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            Equivale a {(inventoryValue / ORDER_THRESHOLD).toFixed(2)} pedidos exactos
+          </p>
+        </div>
+
+        <div className="bg-white p-5 rounded-3xl border border-pink-100 shadow-xl shadow-pink-500/5 flex flex-col justify-between">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+            Unidades en Vista ({activeTab})
+          </p>
+          <p className="text-2xl font-black text-slate-900 mt-1">
+            {filteredProducts.reduce((acc, p) => acc + Math.max(0, Number(p.stock) || 0), 0)} uds.
+          </p>
+          <p className="text-[11px] text-slate-500">
+            En {filteredProducts.length} {filteredProducts.length === 1 ? 'producto' : 'productos'}
+          </p>
+        </div>
+      </div> 
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
           <select
             value={selectedCategory}
