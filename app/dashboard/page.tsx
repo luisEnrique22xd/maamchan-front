@@ -1,9 +1,11 @@
 'use client';
-import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import api from '@/lib/api';
-import type { ZoneSalesItem,TlaxcalaSalesMapProps } from '@/components/TlaxcalaSalesMap';
+import TlaxcalaSalesMap, {
+  type GeoJsonCollection,
+  type ZoneSalesItem,
+} from '@/components/TlaxcalaSalesMap';
 
 interface Sale {
   id: number;
@@ -47,34 +49,33 @@ interface CampaignData {
   resort_pct: number;
 }
 
-const TlaxcalaSalesMap = dynamic<TlaxcalaSalesMapProps>(
-  () => import('@/components/TlaxcalaSalesMap'),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-[380px] rounded-2xl bg-slate-100 flex items-center justify-center text-xs text-slate-400">
-        Cargando mapa de Tlaxcala...
-      </div>
-    ),
-  }
-);
+
 
 function DashboardZonesSection({ showValues = true }: { showValues?: boolean }) {
   const [zones, setZones] = useState<ZoneSalesItem[]>([]);
+  const [geoJsonData, setGeoJsonData] = useState<GeoJsonCollection | null>(null);
+  const [selectedZone, setSelectedZone] = useState<string | null>(null);
   const [loadingZones, setLoadingZones] = useState(true);
 
   useEffect(() => {
-    const loadZoneReport = async () => {
+    const loadAll = async () => {
       try {
-        const res = await api.get('/sales/sales/zone-report/');
-        setZones(Array.isArray(res.data?.zones) ? res.data.zones : []);
+        const [zoneRes, geoRes] = await Promise.all([
+          api.get('/sales/sales/zone-report/').catch(() => ({ data: { zones: [] } })),
+          fetch('/29-Tlax.geojson').then((r) => (r.ok ? r.json() : null)),
+        ]);
+
+        setZones(Array.isArray(zoneRes.data?.zones) ? zoneRes.data.zones : []);
+        if (geoRes?.features) {
+          setGeoJsonData(geoRes);
+        }
       } catch (err) {
-        console.error('Error al cargar mapa de zonas:', err);
+        console.error('Error al cargar mapa de Tlaxcala:', err);
       } finally {
         setLoadingZones(false);
       }
     };
-    loadZoneReport();
+    loadAll();
   }, []);
 
   const topRevenue = Math.max(...zones.map((z) => z.total_revenue), 1);
@@ -87,22 +88,28 @@ function DashboardZonesSection({ showValues = true }: { showValues?: boolean }) 
             Ventas por Zona — Estado de Tlaxcala
           </h2>
           <p className="text-xs text-slate-500">
-            Círculos más grandes indican mayor monto vendido en la zona.
+            Pasa el cursor o haz clic sobre un municipio para ver su volumen de ventas.
           </p>
         </div>
         <span className="text-[11px] font-bold px-3 py-1 rounded-xl bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-100 w-fit">
-          {zones.length} {zones.length === 1 ? 'zona activa' : 'zonas activas'}
+          {zones.length} {zones.length === 1 ? 'zona con ventas' : 'zonas con ventas'}
         </span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
         <div className="lg:col-span-2">
           {loadingZones ? (
-            <div className="h-[380px] rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center text-xs text-slate-400">
-              Consultando ventas por zona...
+            <div className="h-[410px] rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center text-xs text-slate-400">
+              Cargando mapa municipal de Tlaxcala...
             </div>
           ) : (
-            <TlaxcalaSalesMap zones={zones} />
+            <TlaxcalaSalesMap
+              zones={zones}
+              showValues={showValues}
+              selectedZone={selectedZone}
+              onSelectZone={setSelectedZone}
+              geoJsonData={geoJsonData}
+            />
           )}
         </div>
 
@@ -116,11 +123,21 @@ function DashboardZonesSection({ showValues = true }: { showValues?: boolean }) 
               Aún no hay ventas registradas por zona.
             </p>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
               {zones.map((z, idx) => {
                 const pct = Math.min(100, Math.round((z.total_revenue / topRevenue) * 100));
+                const isSelected = selectedZone === z.zone;
                 return (
-                  <div key={`${z.zone}-${idx}`} className="space-y-1">
+                  <button
+                    type="button"
+                    key={`${z.zone}-${idx}`}
+                    onClick={() => setSelectedZone(isSelected ? null : z.zone)}
+                    className={`w-full text-left p-2.5 rounded-xl border transition space-y-1 ${
+                      isSelected
+                        ? 'bg-fuchsia-50/80 border-fuchsia-300'
+                        : 'bg-white border-slate-100 hover:border-pink-200'
+                    }`}
+                  >
                     <div className="flex justify-between text-xs font-bold text-slate-800">
                       <span>
                         #{idx + 1} {z.zone}
@@ -145,7 +162,7 @@ function DashboardZonesSection({ showValues = true }: { showValues?: boolean }) 
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>

@@ -4,10 +4,24 @@ import { useMemo, useState } from 'react';
 
 export interface ZoneSalesItem {
   zone: string;
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
   total_sales: number;
   total_revenue: number;
+}
+
+export interface GeoJsonFeature {
+  type?: string;
+  properties?: Record<string, any>;
+  geometry: {
+    type: 'Polygon' | 'MultiPolygon';
+    coordinates: any;
+  };
+}
+
+export interface GeoJsonCollection {
+  type: string;
+  features: GeoJsonFeature[];
 }
 
 export interface TlaxcalaSalesMapProps {
@@ -15,52 +29,46 @@ export interface TlaxcalaSalesMapProps {
   showValues?: boolean;
   selectedZone?: string | null;
   onSelectZone?: (zoneName: string | null) => void;
-  // Opcional: pasa aquí el GeoJSON de los 60 municipios de Tlaxcala si lo tienes en public/ o lib/
-  geoJsonData?: {
-    type: string;
-    features: Array<{
-      properties?: { NOMGEO?: string; name?: string; zone?: string };
-      geometry: {
-        type: 'Polygon' | 'MultiPolygon';
-        coordinates: any;
-      };
-    }>;
-  } | null;
+  geoJsonData?: GeoJsonCollection | null;
 }
 
-// Bounding box aproximado del estado de Tlaxcala para proyectar lng/lat a viewBox="0 0 700 460"
-const MIN_LNG = -98.71;
-const MAX_LNG = -97.61;
-const MIN_LAT = 19.10;
-const MAX_LAT = 19.70;
-
-function projectPoint(lng: number, lat: number) {
-  const x = ((lng - MIN_LNG) / (MAX_LNG - MIN_LNG)) * 620 + 40;
-  const y = 420 - ((lat - MIN_LAT) / (MAX_LAT - MIN_LAT)) * 380;
-  return [x, y];
+function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
 }
 
-function ringToPath(ring: number[][]): string {
-  if (!ring || ring.length === 0) return '';
-  return ring
-    .map((coord, idx) => {
-      const [x, y] = projectPoint(coord[0], coord[1]);
-      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(' ') + ' Z';
+function getFeatureName(feat: GeoJsonFeature, index: number): string {
+  const p = feat.properties || {};
+  return (
+    p.NOMGEO ||
+    p.NOM_MUN ||
+    p.name ||
+    p.NOMBRE ||
+    p.municipio ||
+    `Municipio ${index + 1}`
+  );
 }
 
-function geometryToPath(geometry: { type: 'Polygon' | 'MultiPolygon'; coordinates: any }): string {
-  if (!geometry) return '';
+function collectCoords(geometry: GeoJsonFeature['geometry'], out: number[][]) {
+  if (!geometry || !geometry.coordinates) return;
   if (geometry.type === 'Polygon') {
-    return (geometry.coordinates || []).map(ringToPath).join(' ');
+    for (const ring of geometry.coordinates) {
+      for (const coord of ring) {
+        if (Array.isArray(coord) && coord.length >= 2) out.push(coord);
+      }
+    }
+  } else if (geometry.type === 'MultiPolygon') {
+    for (const poly of geometry.coordinates) {
+      for (const ring of poly) {
+        for (const coord of ring) {
+          if (Array.isArray(coord) && coord.length >= 2) out.push(coord);
+        }
+      }
+    }
   }
-  if (geometry.type === 'MultiPolygon') {
-    return (geometry.coordinates || [])
-      .map((poly: number[][][]) => poly.map(ringToPath).join(' '))
-      .join(' ');
-  }
-  return '';
 }
 
 export default function TlaxcalaSalesMap({
@@ -72,10 +80,84 @@ export default function TlaxcalaSalesMap({
 }: TlaxcalaSalesMapProps) {
   const [hoveredZone, setHoveredZone] = useState<string | null>(null);
 
-  const salesByName = useMemo(() => {
+  const features = geoJsonData?.features || [];
+
+  // Calcula límites exactos del GeoJSON para centrar y escalar sin deformar
+  const bounds = useMemo(() => {
+    const coords: number[][] = [];
+    for (const f of features) {
+      collectCoords(f.geometry, coords);
+    }
+    if (coords.length === 0) {
+      return { minLng: -98.71, maxLng: -97.61, minLat: 19.1, maxLat: 19.7 };
+    }
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    for (const [lng, lat] of coords) {
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+    return { minLng, maxLng, minLat, maxLat };
+  }, [features]);
+
+  const projectedPaths = useMemo(() => {
+    const width = 700;
+    const height = 460;
+    const padX = 48;
+    const padY = 38;
+
+    const spanLng = Math.max(bounds.maxLng - bounds.minLng, 0.0001);
+    const spanLat = Math.max(bounds.maxLat - bounds.minLat, 0.0001);
+
+    // Ajuste de proporción geográfica aproximada a la latitud de Tlaxcala (~19.35° N)
+    const cosLat = Math.cos((19.35 * Math.PI) / 180);
+    const geoW = spanLng * cosLat;
+    const geoH = spanLat;
+
+    const scale = Math.min((width - padX * 2) / geoW, (height - padY * 2) / geoH);
+    const drawnW = geoW * scale;
+    const drawnH = geoH * scale;
+    const offsetX = (width - drawnW) / 2;
+    const offsetY = (height - drawnH) / 2;
+
+    const project = (lng: number, lat: number) => {
+      const x = offsetX + (lng - bounds.minLng) * cosLat * scale;
+      const y = offsetY + (bounds.maxLat - lat) * scale;
+      return [x, y];
+    };
+
+    const ringToD = (ring: number[][]) =>
+      ring
+        .map((c, idx) => {
+          const [x, y] = project(c[0], c[1]);
+          return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+        })
+        .join(' ') + ' Z';
+
+    return features.map((feat, idx) => {
+      let d = '';
+      if (feat.geometry?.type === 'Polygon') {
+        d = (feat.geometry.coordinates || []).map(ringToD).join(' ');
+      } else if (feat.geometry?.type === 'MultiPolygon') {
+        d = (feat.geometry.coordinates || [])
+          .map((poly: number[][][]) => poly.map(ringToD).join(' '))
+          .join(' ');
+      }
+      return {
+        name: getFeatureName(feat, idx),
+        d,
+      };
+    });
+  }, [features, bounds]);
+
+  const salesMap = useMemo(() => {
     const map = new Map<string, ZoneSalesItem>();
     for (const z of zones) {
-      map.set(z.zone.trim().toLowerCase(), z);
+      map.set(normalizeText(z.zone), z);
     }
     return map;
   }, [zones]);
@@ -87,25 +169,36 @@ export default function TlaxcalaSalesMap({
 
   const activeName = hoveredZone || selectedZone;
   const activeItem = activeName
-    ? salesByName.get(activeName.trim().toLowerCase()) ||
-      zones.find((z) => z.zone === activeName) ||
-      null
+    ? salesMap.get(normalizeText(activeName)) || {
+        zone: activeName,
+        total_sales: 0,
+        total_revenue: 0,
+      }
     : null;
 
-  const features = geoJsonData?.features || [];
-
   return (
-    <div className="relative w-full h-[400px] rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-b from-[#d9d9d9] via-[#bdbdbd] to-[#a6a6a6] select-none">
-      {/* Encabezado sutil tipo mapa */}
-      <div className="absolute top-3 left-3 z-10 bg-white/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/60 shadow-sm">
+    <div className="relative w-full h-[410px] rounded-2xl overflow-hidden border border-pink-100 bg-gradient-to-b from-[#e2e8f0] via-[#cbd5e1] to-[#94a3b8] select-none">
+      {/* Título superior */}
+      <div className="absolute top-3 left-3 z-10 flex items-center gap-2 bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/70 shadow-sm">
+        <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-r from-fuchsia-600 to-pink-500" />
         <span className="text-[11px] font-extrabold tracking-wide text-slate-800 uppercase">
-          Tlaxcala • Municipios y Zonas
+          Tlaxcala • 60 Municipios
         </span>
       </div>
 
-      {/* Tarjeta flotante al pasar el cursor o seleccionar */}
+      {/* Leyenda de intensidad */}
+      <div className="absolute top-3 right-3 z-10 hidden sm:flex items-center gap-1.5 bg-white/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/60 text-[10px] font-bold text-slate-600">
+        <span>Menor</span>
+        <span className="w-3 h-3 rounded bg-[#f8fafc] border border-slate-300" />
+        <span className="w-3 h-3 rounded bg-[#f5d0fe]" />
+        <span className="w-3 h-3 rounded bg-[#e879f9]" />
+        <span className="w-3 h-3 rounded bg-[#c026d3]" />
+        <span>Mayor venta</span>
+      </div>
+
+      {/* Tarjeta flotante de detalle */}
       {activeItem && (
-        <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-fuchsia-200 shadow-xl text-xs min-w-[210px]">
+        <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-fuchsia-200 shadow-xl text-xs min-w-[220px]">
           <p className="font-black text-slate-900">{activeItem.zone}</p>
           <p className="text-[11px] text-slate-600 mt-0.5">
             Ventas:{' '}
@@ -121,7 +214,7 @@ export default function TlaxcalaSalesMap({
             </strong>
           </p>
           <p className="text-[11px] text-slate-600">
-            Operaciones: <strong className="text-slate-900">{activeItem.total_sales}</strong>
+            Tickets: <strong className="text-slate-900">{activeItem.total_sales}</strong>
           </p>
         </div>
       )}
@@ -133,45 +226,43 @@ export default function TlaxcalaSalesMap({
         aria-label="Mapa de Tlaxcala con relieve y municipios"
       >
         <defs>
-          <filter id="extrusionShadow" x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow dx="0" dy="10" stdDeviation="8" floodColor="#1e293b" floodOpacity="0.38" />
+          <filter id="tlaxcalaExtrusion" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow
+              dx="0"
+              dy="11"
+              stdDeviation="8"
+              floodColor="#0f172a"
+              floodOpacity="0.42"
+            />
           </filter>
         </defs>
 
-        {features.length > 0 ? (
+        {projectedPaths.length > 0 ? (
           <g>
-            {/* Capa inferior desplazada para efecto de grosor/relieve 3D y sombra */}
-            <g transform="translate(0, 10)" filter="url(#extrusionShadow)">
-              {features.map((feat, i) => {
-                const d = geometryToPath(feat.geometry);
-                return (
-                  <path
-                    key={`base-${i}`}
-                    d={d}
-                    fill="#64748b"
-                    stroke="#64748b"
-                    strokeWidth="1.2"
-                    strokeLinejoin="round"
-                  />
-                );
-              })}
+            {/* Capa inferior desplazada (efecto relieve/extrusión 3D) */}
+            <g transform="translate(0, 10)" filter="url(#tlaxcalaExtrusion)">
+              {projectedPaths.map((item, i) => (
+                <path
+                  key={`extrude-${i}`}
+                  d={item.d}
+                  fill="#475569"
+                  stroke="#475569"
+                  strokeWidth="1.2"
+                  strokeLinejoin="round"
+                />
+              ))}
             </g>
 
-            {/* Capa superior con los municipios y su intensidad de ventas */}
+            {/* Capa superior con división de municipios */}
             <g>
-              {features.map((feat, i) => {
-                const name =
-                  feat.properties?.NOMGEO ||
-                  feat.properties?.name ||
-                  feat.properties?.zone ||
-                  `Municipio ${i + 1}`;
-                const match = salesByName.get(name.trim().toLowerCase());
+              {projectedPaths.map((item, i) => {
+                const match = salesMap.get(normalizeText(item.name));
                 const revenue = match?.total_revenue || 0;
                 const ratio = revenue > 0 ? Math.min(1, revenue / maxRevenue) : 0;
                 const isSelected =
-                  activeName?.trim().toLowerCase() === name.trim().toLowerCase();
+                  activeName && normalizeText(activeName) === normalizeText(item.name);
 
-                let fill = '#f8fafc'; // Base clara similar al relieve blanco de referencia
+                let fill = '#f8fafc'; // Blanco relieve cuando aún no hay ventas en ese municipio
                 if (revenue > 0) {
                   if (ratio >= 0.66) fill = '#c026d3';
                   else if (ratio >= 0.33) fill = '#e879f9';
@@ -181,20 +272,24 @@ export default function TlaxcalaSalesMap({
                   fill = '#db2777';
                 }
 
-                const d = geometryToPath(feat.geometry);
                 return (
                   <path
-                    key={`top-${i}`}
-                    d={d}
+                    key={`mun-${i}`}
+                    d={item.d}
                     fill={fill}
                     stroke={isSelected ? '#ffffff' : '#94a3b8'}
                     strokeWidth={isSelected ? '1.8' : '0.85'}
                     strokeLinejoin="round"
-                    className="cursor-pointer transition-colors duration-200"
-                    onMouseEnter={() => setHoveredZone(name)}
+                    className="cursor-pointer transition-colors duration-150"
+                    onMouseEnter={() => setHoveredZone(item.name)}
                     onMouseLeave={() => setHoveredZone(null)}
                     onClick={() =>
-                      onSelectZone?.(selectedZone === name ? null : name)
+                      onSelectZone?.(
+                        selectedZone &&
+                          normalizeText(selectedZone) === normalizeText(item.name)
+                          ? null
+                          : item.name
+                      )
                     }
                   />
                 );
@@ -202,27 +297,16 @@ export default function TlaxcalaSalesMap({
             </g>
           </g>
         ) : (
-          <g className="text-slate-700">
-            <text
-              x="350"
-              y="220"
-              textAnchor="middle"
-              fill="#334155"
-              fontSize="14"
-              fontWeight="700"
-            >
-              Conecta el GeoJSON de municipios de Tlaxcala para dibujar los límites
-            </text>
-            <text
-              x="350"
-              y="244"
-              textAnchor="middle"
-              fill="#475569"
-              fontSize="12"
-            >
-              Pasa `geoJsonData` (60 municipios de Tlaxcala) a TlaxcalaSalesMap
-            </text>
-          </g>
+          <text
+            x="350"
+            y="230"
+            textAnchor="middle"
+            fill="#334155"
+            fontSize="13"
+            fontWeight="700"
+          >
+            Cargando geometría de municipios de Tlaxcala...
+          </text>
         )}
       </svg>
     </div>
