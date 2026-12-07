@@ -37,11 +37,20 @@ interface DashboardSummary {
   }[];
 }
 
-interface CampaignData {
-  name: string;
+export interface CampaignData {
+  id?: number;
+  code?: string;
+  name?: string;
+  start_date?: string | null;
+  end_date?: string | null;
+  start_date_label?: string;
+  end_date_label?: string;
+  global_target?: number;
+  total_real_sales?: number;
+  total_real_orders?: number;
+  progress_percentage: number;
   current_day: number;
   total_days: number;
-  progress_percentage: number;
   goal_orders: number;
   current_orders: number;
   new_clients_pct: number;
@@ -181,6 +190,13 @@ export default function DashboardPage() {
   
   // Estado para el Modo Privacidad (Oculto por defecto como pidió la administradora)
   const [showValues, setShowValues] = useState(false);
+  const formatDateLiteral = (isoDate?: string | null) => {
+  if (!isoDate) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate).trim());
+  if (!match) return String(isoDate);
+  const [, year, month, day] = match;
+  return `${Number(day)}/${Number(month)}/${year}`;
+};
 
   // Frases motivacionales dinámicas solicitadas
   const motivationalQuotes = [
@@ -328,7 +344,7 @@ export default function DashboardPage() {
             <div className="flex justify-between items-center mb-4">
               <div>
                 <span className="text-xs font-black uppercase tracking-wider text-fuchsia-600 bg-pink-50 px-3 py-1 rounded-full">
-                  {currentCampaign.name}
+                  {currentCampaign.start_date_label || formatDateLiteral(currentCampaign.start_date) || currentCampaign.name}
                 </span>
                 <h3 className="text-lg font-black text-slate-900 mt-2">Progreso de la Campaña Actual</h3>
               </div>
@@ -343,8 +359,18 @@ export default function DashboardPage() {
             {/* Visualizador de Días (Bloques Estilo Calendario Chantal) */}
             <div className="space-y-2 mt-4">
               <div className="flex justify-between items-center text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>Fecha de Inicio (Día 1)</span>
-                <span>Fecha de Cierre (Día {currentCampaign.total_days})</span>
+               <div>
+                  <span>Fecha de Inicio (Día 1)</span>
+                  <p className="text-xs font-extrabold text-slate-700 normal-case mt-0.5">
+                    {currentCampaign.start_date_label || formatDateLiteral(currentCampaign.start_date)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span>Fecha de Cierre (Día {currentCampaign.total_days})</span>
+                  <p className="text-xs font-extrabold text-slate-700 normal-case mt-0.5">
+                    {currentCampaign.end_date_label || formatDateLiteral(currentCampaign.end_date)}
+                  </p>
+                </div>
               </div>
               
               <div className="grid grid-cols-7 sm:grid-cols-21 gap-1 py-1">
